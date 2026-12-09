@@ -51,6 +51,15 @@ export function AuthProvider({ children }) {
     loadUser();
   }, [token]);
 
+  const parseJsonSafe = async (res, fallbackMsg) => {
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(fallbackMsg);
+    }
+  };
+
   const login = async (email, password) => {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
@@ -58,7 +67,7 @@ export function AuthProvider({ children }) {
       body: JSON.stringify({ email, password })
     });
 
-    const data = await res.json();
+    const data = await parseJsonSafe(res, 'O servidor demorou para responder. Tente novamente em alguns segundos.');
     if (!res.ok) {
       throw new Error(data.error || 'Erro ao realizar login.');
     }
@@ -80,7 +89,7 @@ export function AuthProvider({ children }) {
       body: JSON.stringify({ name, email, password, confirmPassword })
     });
 
-    const data = await res.json();
+    const data = await parseJsonSafe(res, 'O servidor demorou para responder. Tente novamente em alguns segundos.');
     if (!res.ok) {
       throw new Error(data.error || 'Erro ao criar conta.');
     }

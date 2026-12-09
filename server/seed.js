@@ -6,6 +6,19 @@ import { fitRecipes } from './recipesData.js';
 export async function runSeed() {
   await initDatabase();
 
+  // Checagem rápida em 1 única query para evitar centenas de round-trips em cada cold start
+  const countsRes = await db.execute({
+    sql: `SELECT
+            (SELECT COUNT(*) FROM motivational_phrases) as phrases_count,
+            (SELECT COUNT(*) FROM foods WHERE user_id IS NULL) as foods_count,
+            (SELECT COUNT(*) FROM users WHERE id = 'user-mariana-silva') as mariana_count`,
+    args: []
+  });
+  const counts = countsRes.rows[0] || {};
+  const phrasesCount = Number(counts.phrases_count || 0);
+  const foodsCount = Number(counts.foods_count || 0);
+  const hasMariana = Number(counts.mariana_count || 0) > 0;
+
   const phrases = [
     "Pequenos passos, grandes mudanças.",
     "Seu progresso acontece um dia de cada vez.",
@@ -22,11 +35,14 @@ export async function runSeed() {
     "Disciplina hoje, resultados amanhã."
   ];
 
-  for (let i = 0; i < phrases.length; i++) {
-    await db.execute({
-      sql: 'INSERT OR IGNORE INTO motivational_phrases (id, text, active) VALUES (?, ?, 1)',
-      args: [`phrase-${i + 1}`, phrases[i]]
-    });
+  if (phrasesCount < phrases.length) {
+    await db.batch(
+      phrases.map((text, i) => ({
+        sql: 'INSERT OR IGNORE INTO motivational_phrases (id, text, active) VALUES (?, ?, 1)',
+        args: [`phrase-${i + 1}`, text]
+      })),
+      'write'
+    );
   }
 
   const globalFoods = [
@@ -123,22 +139,21 @@ export async function runSeed() {
     { name: 'Semente de Abóbora', category: 'Oleaginosas', ref: 100, unit: 'g', prot: 30.0 }
   ];
 
-  for (let idx = 0; idx < globalFoods.length; idx++) {
-    const food = globalFoods[idx];
-    await db.execute({
-      sql: 'INSERT OR REPLACE INTO foods (id, user_id, name, category, reference_amount, reference_unit, protein_amount) VALUES (?, NULL, ?, ?, ?, ?, ?)',
-      args: [`food-global-${idx + 1}`, food.name, food.category, food.ref, food.unit, food.prot]
-    });
+  if (foodsCount < globalFoods.length) {
+    await db.batch(
+      globalFoods.map((food, idx) => ({
+        sql: 'INSERT OR REPLACE INTO foods (id, user_id, name, category, reference_amount, reference_unit, protein_amount) VALUES (?, NULL, ?, ?, ?, ?, ?)',
+        args: [`food-global-${idx + 1}`, food.name, food.category, food.ref, food.unit, food.prot]
+      })),
+      'write'
+    );
   }
 
   const marianaId = 'user-mariana-silva';
   const marianaEmail = 'mariana@vitatrack.com';
-  const hashedPassword = hashPassword('senha123');
 
-  const existingUserRes = await db.execute({ sql: 'SELECT id FROM users WHERE id = ?', args: [marianaId] });
-  const existingUser = existingUserRes.rows[0];
-
-  if (!existingUser) {
+  if (!hasMariana) {
+    const hashedPassword = hashPassword('senha123');
     await db.execute({
       sql: 'INSERT INTO users (id, name, email, password_hash, avatar_url) VALUES (?, ?, ?, ?, ?)',
       args: [marianaId, 'Mariana Silva', marianaEmail, hashedPassword, 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80']
@@ -219,28 +234,35 @@ export async function runSeed() {
     });
   }
 
-  // Garante que TODOS os usuários existentes tenham as receitas fit.
-  // INSERT OR IGNORE nunca duplica. Roda sempre que o servidor iniciar.
-  const allUsersRes = await db.execute({ sql: 'SELECT id FROM users', args: [] });
-  for (const userRow of allUsersRes.rows) {
+  // Garante receitas fit apenas para usuários que ainda não possuem nenhuma receita (batch único por usuário)
+  const usersWithoutRecipesRes = await db.execute({
+    sql: 'SELECT u.id FROM users u WHERE NOT EXISTS (SELECT 1 FROM recipes r WHERE r.user_id = u.id)',
+    args: []
+  });
+
+  for (const userRow of usersWithoutRecipesRes.rows) {
+    const batchStmts = [];
     for (let rIdx = 0; rIdx < fitRecipes.length; rIdx++) {
       const r = fitRecipes[rIdx];
       const recipeId = `${r.id}-${userRow.id}`;
-      await db.execute({
-        sql: 'INSERT OR REPLACE INTO recipes (id, user_id, name, category, preparation_time, servings, instructions, image_url, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      batchStmts.push({
+        sql: 'INSERT OR IGNORE INTO recipes (id, user_id, name, category, preparation_time, servings, instructions, image_url, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         args: [recipeId, userRow.id, r.name, r.category, r.prep, r.servings, r.instructions, r.image_url, r.notes]
       });
       for (let iIdx = 0; iIdx < r.ingredients.length; iIdx++) {
         const ing = r.ingredients[iIdx];
-        await db.execute({
-          sql: 'INSERT OR REPLACE INTO recipe_ingredients (id, recipe_id, food_name, quantity, unit, protein_amount) VALUES (?, ?, ?, ?, ?, ?)',
+        batchStmts.push({
+          sql: 'INSERT OR IGNORE INTO recipe_ingredients (id, recipe_id, food_name, quantity, unit, protein_amount) VALUES (?, ?, ?, ?, ?, ?)',
           args: [`ing-${recipeId}-${iIdx}`, recipeId, ing.food_name, ing.quantity, ing.unit, ing.protein]
         });
       }
     }
+    if (batchStmts.length > 0) {
+      await db.batch(batchStmts, 'write');
+    }
   }
 
-  console.log('Banco de dados inicializado e seed executado com sucesso!');
+  console.log('Banco de dados inicializado e seed verificado com sucesso!');
 }
 
 if (process.argv[1] && process.argv[1].endsWith('seed.js')) {
