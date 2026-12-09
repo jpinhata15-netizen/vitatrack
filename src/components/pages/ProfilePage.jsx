@@ -19,6 +19,7 @@ export function ProfilePage() {
     name: user?.name || '',
     email: user?.email || '',
     initial_weight: settings?.initial_weight || '',
+    target_weight: settings?.target_weight || '',
     protein_goal: settings?.protein_goal || 150,
     weight_unit: settings?.weight_unit || 'kg',
     measurement_unit: settings?.measurement_unit || 'cm',
@@ -242,6 +243,19 @@ export function ProfilePage() {
                     value={profileForm.initial_weight}
                     onChange={e => setProfileForm({ ...profileForm, initial_weight: e.target.value })}
                     placeholder="Ex: 156.5"
+                  />
+                </div>
+                <div className="vt-form-group" style={{ marginBottom: 0 }}>
+                  <label className="vt-label">Peso-alvo / Meta ({profileForm.weight_unit})</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="25"
+                    max="400"
+                    className="vt-input"
+                    value={profileForm.target_weight}
+                    onChange={e => setProfileForm({ ...profileForm, target_weight: e.target.value })}
+                    placeholder="Ex: 110.0"
                   />
                 </div>
                 <div className="vt-form-group" style={{ marginBottom: 0 }}>

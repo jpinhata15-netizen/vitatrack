@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { TrendingUp, Scale, Ruler } from 'lucide-react';
+import { TrendingUp, Scale, Ruler, FileText } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../../contexts/ToastContext';
+import { GoalProgressCard } from '../insights/GoalProgressCard';
+import { openVisualReportWindow } from '../../utils/generateVisualReport';
 
 const formatDate = (d) => {
   if (!d) return '--';
@@ -10,36 +13,63 @@ const formatDate = (d) => {
 
 export function EvolutionPage() {
   const { token } = useAuth();
+  const { showToast } = useToast();
   const [weights, setWeights] = useState(null);
   const [measurements, setMeasurements] = useState(null);
+  const [insightsSummary, setInsightsSummary] = useState(null);
   const [compareData, setCompareData] = useState(null);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+  const [reportDays, setReportDays] = useState('30');
+  const [generatingReport, setGeneratingReport] = useState(false);
   const [loading, setLoading] = useState(true);
   const [comparing, setComparing] = useState(false);
 
   const headers = { 'Authorization': `Bearer ${token}` };
 
-  useEffect(() => {
-    async function load() {
-      setLoading(true);
-      try {
-        const [wRes, mRes] = await Promise.all([
-          fetch('/api/weights', { headers }),
-          fetch('/api/measurements', { headers })
-        ]);
-        const [wData, mData] = await Promise.all([wRes.json(), mRes.json()]);
-        setWeights(wData);
-        setMeasurements(mData);
+  async function loadAll() {
+    setLoading(true);
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const [wRes, mRes, insRes] = await Promise.all([
+        fetch('/api/weights', { headers }),
+        fetch('/api/measurements', { headers }),
+        fetch(`/api/insights/summary?date=${today}`, { headers })
+      ]);
+      const [wData, mData, insData] = await Promise.all([
+        wRes.json(),
+        mRes.json(),
+        insRes.ok ? insRes.json() : Promise.resolve(null)
+      ]);
+      setWeights(wData);
+      setMeasurements(mData);
+      setInsightsSummary(insData);
 
-        // Set default start date from first entry
-        if (wData?.summary?.first_date) setStartDate(wData.summary.first_date);
-        else if (mData?.entries?.[0]) setStartDate(mData.entries[mData.entries.length - 1]?.date || '');
-      } catch {}
-      setLoading(false);
-    }
-    load();
+      // Set default start date from first entry
+      if (wData?.summary?.first_date) setStartDate(wData.summary.first_date);
+      else if (mData?.entries?.[0]) setStartDate(mData.entries[mData.entries.length - 1]?.date || '');
+    } catch {}
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    loadAll();
   }, [token]);
+
+  const handleGenerateReport = async () => {
+    setGeneratingReport(true);
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const res = await fetch(`/api/insights/report?days=${reportDays}&date=${today}`, { headers });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      openVisualReportWindow(data);
+    } catch (err) {
+      showToast(err.message || 'Erro ao gerar relatório visual.', 'error');
+    } finally {
+      setGeneratingReport(false);
+    }
+  };
 
   const handleCompare = async () => {
     if (!startDate || !endDate) return;
@@ -62,11 +92,36 @@ export function EvolutionPage() {
 
   return (
     <div className="page-body">
-      <div style={{ marginBottom: '24px' }}>
-        <h1 style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: '4px' }}>Minha Evolução</h1>
-        <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.9rem' }}>
-          Visão completa da sua jornada de acompanhamento
-        </p>
+      <div style={{ marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <h1 style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: '4px' }}>Minha Evolução</h1>
+          <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.9rem' }}>
+            Visão completa da sua jornada de acompanhamento
+          </p>
+        </div>
+
+        {/* Relatório Visual (PDF) para Nutricionista / Médico */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <select
+            className="vt-select"
+            value={reportDays}
+            onChange={(e) => setReportDays(e.target.value)}
+            style={{ width: 'auto', padding: '8px 12px', fontSize: '0.85rem' }}
+            aria-label="Período do relatório"
+          >
+            <option value="30">Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option>
+            <option value="all">Todo o período</option>
+          </select>
+          <button
+            type="button"
+            className="vt-btn vt-btn-primary vt-btn-sm"
+            onClick={handleGenerateReport}
+            disabled={generatingReport}
+          >
+            <FileText size={15} /> {generatingReport ? 'Gerando...' : 'Relatório PDF'}
+          </button>
+        </div>
       </div>
 
       {loading ? (
@@ -102,6 +157,15 @@ export function EvolutionPage() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* Goal, Milestones & Forecast */}
+          {insightsSummary?.goal && (
+            <GoalProgressCard
+              goal={insightsSummary.goal}
+              badges={insightsSummary.badges || []}
+              onGoalUpdated={loadAll}
+            />
           )}
 
           {/* Measurements Evolution */}

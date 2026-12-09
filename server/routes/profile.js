@@ -7,7 +7,7 @@ const router = express.Router();
 // Update profile details and wellness settings
 router.put('/', authenticateToken, async (req, res) => {
   const userId = req.user.id;
-  const { name, email, protein_goal, weight_unit, measurement_unit, personal_goal, initial_weight } = req.body;
+  const { name, email, protein_goal, weight_unit, measurement_unit, personal_goal, initial_weight, target_weight } = req.body;
 
   if (!name || !name.trim()) return res.status(400).json({ error: 'O nome é obrigatório.' });
   if (!email || !email.includes('@')) return res.status(400).json({ error: 'E-mail inválido.' });
@@ -24,13 +24,29 @@ router.put('/', authenticateToken, async (req, res) => {
     const parsedInitialWeight = initial_weight !== undefined && initial_weight !== null && initial_weight !== ''
       ? parseFloat(initial_weight)
       : null;
+    const hasTargetWeightField = target_weight !== undefined;
+    const parsedTargetWeight =
+      target_weight !== undefined && target_weight !== null && target_weight !== ''
+        ? parseFloat(target_weight)
+        : null;
+    const cleanTargetWeight =
+      parsedTargetWeight && !isNaN(parsedTargetWeight) && parsedTargetWeight > 0
+        ? Number(parsedTargetWeight.toFixed(1))
+        : null;
 
     if (parsedInitialWeight && !isNaN(parsedInitialWeight) && parsedInitialWeight > 0) {
       const cleanWeight = Number(parsedInitialWeight.toFixed(2));
-      await db.execute({
-        sql: 'UPDATE user_settings SET protein_goal = ?, weight_unit = ?, measurement_unit = ?, personal_goal = ?, initial_weight = ? WHERE user_id = ?',
-        args: [protGoal, weight_unit || 'kg', measurement_unit || 'cm', personal_goal || null, cleanWeight, userId]
-      });
+      if (hasTargetWeightField) {
+        await db.execute({
+          sql: 'UPDATE user_settings SET protein_goal = ?, weight_unit = ?, measurement_unit = ?, personal_goal = ?, initial_weight = ?, target_weight = ? WHERE user_id = ?',
+          args: [protGoal, weight_unit || 'kg', measurement_unit || 'cm', personal_goal || null, cleanWeight, cleanTargetWeight, userId]
+        });
+      } else {
+        await db.execute({
+          sql: 'UPDATE user_settings SET protein_goal = ?, weight_unit = ?, measurement_unit = ?, personal_goal = ?, initial_weight = ? WHERE user_id = ?',
+          args: [protGoal, weight_unit || 'kg', measurement_unit || 'cm', personal_goal || null, cleanWeight, userId]
+        });
+      }
 
       // Atualiza também a primeira pesagem cronológica para manter toda a evolução coerente
       const firstWeightRes = await db.execute({
@@ -43,6 +59,11 @@ router.put('/', authenticateToken, async (req, res) => {
           args: [cleanWeight, firstWeightRes.rows[0].id, userId]
         });
       }
+    } else if (hasTargetWeightField) {
+      await db.execute({
+        sql: 'UPDATE user_settings SET protein_goal = ?, weight_unit = ?, measurement_unit = ?, personal_goal = ?, target_weight = ? WHERE user_id = ?',
+        args: [protGoal, weight_unit || 'kg', measurement_unit || 'cm', personal_goal || null, cleanTargetWeight, userId]
+      });
     } else {
       await db.execute({
         sql: 'UPDATE user_settings SET protein_goal = ?, weight_unit = ?, measurement_unit = ?, personal_goal = ? WHERE user_id = ?',

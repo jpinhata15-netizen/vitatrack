@@ -17,6 +17,7 @@ import photosRoutes from './routes/photos.js';
 import profileRoutes from './routes/profile.js';
 import waterRoutes from './routes/water.js';
 import notificationsRoutes from './routes/notifications.js';
+import insightsRoutes from './routes/insights.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -72,6 +73,7 @@ app.use('/api/photos', photosRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/water', waterRoutes);
 app.use('/api/notifications', notificationsRoutes);
+app.use('/api/insights', insightsRoutes);
 
 // Serve frontend in production build if dist exists
 const distPath = path.join(__dirname, '..', 'dist');

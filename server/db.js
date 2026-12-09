@@ -185,4 +185,12 @@ export async function initDatabase() {
       console.error('Info: images_json column might already exist', err.message);
     }
   }
+
+  try {
+    await db.execute('ALTER TABLE user_settings ADD COLUMN target_weight REAL');
+  } catch (err) {
+    if (!err.message.includes('duplicate column name')) {
+      console.error('Info: target_weight column might already exist', err.message);
+    }
+  }
 }

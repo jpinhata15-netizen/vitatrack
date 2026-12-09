@@ -4,6 +4,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { WeightChart } from '../charts/WeightChart';
 import { Modal } from '../ui/Modal';
 import { WaterReminderPanel } from '../pwa/WaterReminderPanel';
+import { GoalProgressCard } from '../insights/GoalProgressCard';
+import { ConsistencyCard } from '../insights/ConsistencyCard';
 
 const formatDate = (d) => {
   if (!d) return '--';
@@ -22,6 +24,7 @@ export function Dashboard({ onSelectTab }) {
   const [measData, setMeasData] = useState(null);
   const [proteinData, setProteinData] = useState(null);
   const [waterData, setWaterData] = useState(null);
+  const [insightsSummary, setInsightsSummary] = useState(null);
   const [showWaterReminderModal, setShowWaterReminderModal] = useState(false);
   const [chartPeriod, setChartPeriod] = useState('all');
   const [chartData, setChartData] = useState([]);
@@ -33,24 +36,27 @@ export function Dashboard({ onSelectTab }) {
   async function loadAll() {
     setLoading(true);
     try {
-      const [wRes, mRes, pRes, waterRes] = await Promise.all([
+      const [wRes, mRes, pRes, waterRes, insRes] = await Promise.all([
         fetch(`/api/weights?period=${chartPeriod}`, { headers }),
         fetch('/api/measurements', { headers }),
         fetch(`/api/proteins/dashboard?date=${today}`, { headers }),
-        fetch(`/api/water?date=${today}`, { headers })
+        fetch(`/api/water?date=${today}`, { headers }),
+        fetch(`/api/insights/summary?date=${today}`, { headers })
       ]);
 
-      const [wData, mData, pData, waterDataJson] = await Promise.all([
+      const [wData, mData, pData, waterDataJson, insData] = await Promise.all([
         wRes.json(),
         mRes.json(),
         pRes.json(),
-        waterRes.json()
+        waterRes.json(),
+        insRes.ok ? insRes.json() : Promise.resolve(null)
       ]);
 
       setWeightData(wData);
       setMeasData(mData);
       setProteinData(pData);
       setWaterData(waterDataJson);
+      setInsightsSummary(insData);
       setChartData(wData.chartData || []);
     } catch (err) {
       console.error('Erro ao carregar dashboard:', err);
@@ -340,6 +346,25 @@ export function Dashboard({ onSelectTab }) {
           </>
         )}
       </div>
+
+      {/* Meta de Peso, Marcos & Previsão */}
+      {insightsSummary?.goal && (
+        <GoalProgressCard
+          goal={insightsSummary.goal}
+          badges={insightsSummary.badges || []}
+          onGoalUpdated={loadAll}
+        />
+      )}
+
+      {/* Sequência de Constância & Resumo Semanal */}
+      {insightsSummary?.streaks && (
+        <ConsistencyCard
+          streaks={insightsSummary.streaks}
+          weekly={insightsSummary.weekly}
+          waterGoal={insightsSummary.water_goal}
+          proteinGoal={insightsSummary.protein_goal}
+        />
+      )}
 
       {/* Weight Chart */}
       <div className="vt-card" style={{ marginBottom: '24px' }}>
